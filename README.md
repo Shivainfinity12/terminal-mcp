@@ -34,6 +34,14 @@ A lightweight Model Context Protocol (MCP) server that enables AI assistants to 
 
 ---
 
+<h2 align="center">🎬 Demo</h2>
+
+<p align="center">
+  <img src="assets/terminal-mcp-demo.gif" alt="Terminal MCP Demo" width="100%" />
+</p>
+
+---
+
 ## ✨ Features
 
 - **Simple stdio MCP server** built with `FastMCP` (`mcp` v1.x)
