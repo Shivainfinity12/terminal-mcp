@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="assets/terminal-logo.svg" alt="Terminal MCP Logo" width="280" />
+
 # Terminal MCP
 
 ### Give AI agents the power of the terminal.
