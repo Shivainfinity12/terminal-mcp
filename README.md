@@ -6,10 +6,7 @@
 
 ### Give AI agents the power of the terminal.
 
-A lightweight Model Context Protocol (MCP) server that enables
-AI assistants to execute shell commands, interact with files,
-and automate development workflows through local or
-Docker-based execution.
+A lightweight MCP server that gives AI assistants terminal access through local or Docker-based execution.
 
 [![Python](https://img.shields.io/badge/Python-3.12+-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
 [![MCP](https://img.shields.io/badge/Protocol-MCP-000000?style=for-the-badge)](https://modelcontextprotocol.io/)
@@ -35,183 +32,83 @@ Docker-based execution.
 
 ## Overview
 
-Large Language Models can generate terminal commands,
-but they cannot execute those commands without access
-to external tools.
-
-**Terminal MCP bridges this gap.**
-
-Built using FastMCP and the Model Context Protocol,
-Terminal MCP exposes shell command execution as an MCP tool,
-allowing compatible AI assistants to interact with an
-execution environment using natural language.
-
-Instead of manually copying commands from an AI assistant
-and executing them in a terminal, users can connect
-Terminal MCP and allow their assistant to invoke commands
-directly.
-
-Terminal MCP supports two execution environments:
-
-- **Local execution** — Commands run on the host machine.
-- **Docker execution** — Commands run inside a container
-  with an optional mounted workspace.
+LLMs can suggest terminal commands, but need external tools to execute them. Terminal MCP bridges that gap by exposing shell execution through the [Model Context Protocol (MCP)](https://modelcontextprotocol.io/).
 
 > [!WARNING]
-> Terminal MCP executes arbitrary shell commands.
-> It is designed for trusted local development and
-> experimentation, not untrusted or multi-user workloads.
-> Read the [security limitations](#security) before use.
+> This server executes arbitrary shell commands. Use it only in trusted development environments. See [Security](#security) before connecting a client.
 
 ## Features
 
-| Feature | Description |
-| --- | --- |
-| Shell execution | Execute shell commands through an MCP tool. |
-| MCP integration | Connect with Claude Desktop or another compatible stdio MCP client. |
-| Configurable workspace | Set the command's initial working directory using an environment variable. |
-| Docker support | Execute commands inside a Docker container. |
-| Persistent files | Preserve workspace files across container runs using a bind mount. |
-| Output capture | Return standard output or standard error to the MCP client. |
-| Lightweight implementation | Minimal Python server built using the MCP SDK. |
-| Dependency management | Reproducible dependency installation using uv and uv.lock. |
+- Shell command execution via FastMCP and stdio transport.
+- Local execution or Docker-based deployment.
+- Configurable working directory and optional persistent Docker workspace.
+- Standard output and error capture.
+- Integration with Claude Desktop and compatible stdio MCP clients.
+- Locked Python dependencies using uv.
 
 ## Architecture
 
-### System Overview
+### System overview
 
 ```mermaid
-flowchart TD
-    U["User"] -->|"Natural language request"| HOST["AI Assistant / MCP Host"]
-    HOST --> CLIENT["MCP Client"]
-
-    CLIENT <-->|"MCP over stdio"| SERVER["Terminal MCP Server"]
-
-    SERVER --> TOOL["run_command(command)"]
-    TOOL --> EXEC["Python subprocess.run()"]
-
-    EXEC --> MODE{"Deployment environment"}
-
-    MODE -->|"Local"| LOCAL["Host operating system"]
-    MODE -->|"Docker"| CONTAINER["Docker container"]
-
-    LOCAL --> FS["Configured working directory"]
-    CONTAINER --> MOUNT["/workspace"]
-
-    FS -.->|"Command output"| EXEC
-    MOUNT -.->|"Command output"| EXEC
-
-    EXEC -.-> SERVER
+flowchart LR
+    U["User"] --> A["AI assistant / MCP client"]
+    A <-->|"MCP · stdio"| S["Terminal MCP"]
+    S --> T["run_command"]
+    T --> P["Python subprocess.run"]
+    P --> E["Shell: host or Docker"]
+    E --> W["Configured working directory"]
 
     classDef client fill:#dbeafe,stroke:#2563eb,color:#172554;
     classDef server fill:#dcfce7,stroke:#16a34a,color:#14532d;
     classDef execution fill:#fef3c7,stroke:#d97706,color:#78350f;
-
-    class HOST,CLIENT client;
-    class SERVER,TOOL server;
-    class EXEC,LOCAL,CONTAINER,FS,MOUNT execution;
+    class A client;
+    class S,T server;
+    class P,E,W execution;
 ```
 
-Local and Docker execution are alternative deployment
-configurations. The server does not dynamically switch
-between environments during an individual tool call.
+Local and Docker execution are alternative deployment options, not runtime modes selected per tool call.
 
-### Tool Execution Flow
+### Tool execution flow
 
 ```mermaid
 sequenceDiagram
     actor User
-    participant AI as AI Assistant
-    participant Client as MCP Client
-    participant MCP as Terminal MCP
-    participant Shell as Operating System Shell
-
-    User->>AI: List files in my workspace
-    AI->>Client: Request terminal tool invocation
-
-    opt Client supports user approval
+    participant Client as AI Assistant / MCP Client
+    participant Server as Terminal MCP
+    participant Shell as OS Shell
+    User->>Client: Natural language request
+    opt Client supports tool approval
         Client->>User: Request permission
         User-->>Client: Approve
     end
-
-    Client->>MCP: tools/call run_command
-    MCP->>Shell: Execute command with configured cwd
-    Shell-->>MCP: stdout / stderr
-    MCP-->>Client: Return command output
-    Client-->>AI: Tool result
-    AI-->>User: Present the result
+    Client->>Server: tools/call run_command
+    Server->>Shell: Execute command with configured cwd
+    Shell-->>Server: Command output
+    Server-->>Client: Tool result
+    Client-->>User: Present result
 ```
 
-User approval is a client-side capability.
-The current server does not enforce its own approval policy.
-
-## Technology Stack
-
-| Technology | Purpose |
-| --- | --- |
-| Python 3.12+ | Core server implementation |
-| FastMCP | MCP server and tool registration |
-| MCP Python SDK v1.x | Model Context Protocol integration |
-| subprocess | Shell command execution |
-| uv | Python dependency and environment management |
-| Docker | Container-based execution |
-| stdio | Communication between the MCP client and server |
-| JSON-RPC | MCP message format |
-
-The project uses FastMCP from the MCP Python SDK:
-
-```python
-from mcp.server.fastmcp import FastMCP
-```
-
-It does not require the separately distributed `fastmcp` package.
+Tool approval is handled by the client, not enforced by the server.
 
 ## Quick Start
 
-### Prerequisites
-
-Make sure you have the following installed:
-
-- [Python 3.12 or newer](https://www.python.org/downloads/)
-- [uv](https://docs.astral.sh/uv/getting-started/installation/)
-- [Git](https://git-scm.com/)
-- An MCP-compatible client, such as Claude Desktop
-- [Docker](https://www.docker.com/) — optional
-
-### 1. Clone the repository
+**Requirements:** Python 3.12+, [uv](https://docs.astral.sh/uv/), Git and a compatible MCP client. Docker is optional.
 
 ```bash
 git clone https://github.com/Shivainfinity12/terminal-mcp.git
 cd terminal-mcp
-```
-
-### 2. Install dependencies
-
-```bash
 uv sync --frozen
 ```
 
-The project's dependencies are defined in `pyproject.toml`
-and locked in `uv.lock`.
+Create a dedicated workspace and configure the server.
 
-The MCP SDK dependency is constrained to v1.x:
-
-```toml
-dependencies = [
-    "mcp[cli]<2",
-]
-```
-
-### 3. Configure your workspace
-
-Create a dedicated directory for files that you want
-Terminal MCP to work with.
-
-**Windows — PowerShell**
+**Windows (PowerShell)**
 
 ```powershell
 New-Item -ItemType Directory -Force workspace
 $env:DEFAULT_WORKSPACE = (Resolve-Path workspace).Path
+uv run --frozen main.py
 ```
 
 **macOS / Linux**
@@ -219,76 +116,24 @@ $env:DEFAULT_WORKSPACE = (Resolve-Path workspace).Path
 ```bash
 mkdir -p workspace
 export DEFAULT_WORKSPACE="$(pwd)/workspace"
-```
-
-> The current implementation contains a machine-specific
-> Windows fallback path. Always configure DEFAULT_WORKSPACE
-> when running locally on another machine.
-
-### 4. Start the MCP server
-
-```bash
 uv run --frozen main.py
 ```
 
-The server uses `stdio` transport.
+The server uses **stdio**, not HTTP; it may appear idle while waiting for an MCP client. No web interface or port is required.
 
-It communicates through standard input and standard output
-rather than exposing an HTTP endpoint or browser interface.
+| Environment variable | Description |
+| --- | --- |
+| `DEFAULT_WORKSPACE` | Existing directory used as the initial working directory. Defaults to /workspace in Docker. |
 
-The server may appear idle when launched directly from
-a terminal because it is waiting for MCP protocol messages.
+The local fallback is a machine-specific Windows path. Set the variable explicitly when running locally. A .env file is not required.
 
-To use its tools interactively, connect it to an MCP client.
+## MCP Tool
 
-## Configuration
+**`run_command(command: str) → str`**
 
-### Environment Variables
+Accepts a shell command as a required string, executes it with Python's subprocess.run using shell=True and the configured cwd, and returns stdout (or stderr if stdout is empty). Python exceptions are returned as strings.
 
-| Variable | Description | Docker default |
-| --- | --- | --- |
-| `DEFAULT_WORKSPACE` | Initial working directory for executed commands | `/workspace` |
-
-The workspace directory must exist before commands
-are executed.
-
-Environment variables can be configured through:
-
-- The operating system environment.
-- The MCP client's server configuration.
-- Docker environment variables.
-
-No `.env` file is required.
-
-The project's current local fallback is machine-specific.
-Explicit configuration is recommended on all operating systems.
-
-> [!IMPORTANT]
-> DEFAULT_WORKSPACE sets the initial working directory.
-> It does not restrict shell commands to that directory
-> or prevent access to files elsewhere.
-
-## Available MCP Tools
-
-Terminal MCP currently exposes one tool.
-
-### `run_command`
-
-Executes a shell command using Python's `subprocess.run()`.
-
-#### Tool Signature
-
-```python
-async def run_command(command: str) -> str
-```
-
-#### Parameters
-
-| Parameter | Type | Required | Description |
-| --- | --- | --- | --- |
-| `command` | `string` | Yes | The shell command to execute. |
-
-#### Example Tool Input
+Example input:
 
 ```json
 {
@@ -296,82 +141,16 @@ async def run_command(command: str) -> str
 }
 ```
 
-#### Execution
-
-The current implementation uses:
-
-```python
-result = subprocess.run(
-    command,
-    shell=True,
-    cwd=DEFAULT_WORKSPACE,
-    capture_output=True,
-    text=True
-)
-```
-
-Each invocation starts a new subprocess with the configured
-workspace as its initial working directory.
-
-#### Return Value
-
-The tool returns a string according to the following behavior:
-
-| Condition | Returned value |
-| --- | --- |
-| Standard output is not empty | `stdout` |
-| Standard output is empty | `stderr` |
-| Both streams are empty | Empty string |
-| Python exception occurs | Exception converted to a string |
-
-#### Illustrative Output
-
-```text
-Python 3.12.x
-```
-
-The exact output depends on the execution environment.
-
-#### Current Tool Limitations
-
-- Command execution is blocking, despite the async declaration.
-- Exit codes are not included in the response.
-- stderr is omitted when stdout is non-empty.
-- Commands have no configured execution timeout.
-- Output is buffered in memory without an explicit size limit.
-- Commands are not streamed in real time.
-- Shell state is not preserved between tool calls.
-- Commands are not validated against an access policy.
-
-A returned string alone does not reliably indicate whether
-a command completed successfully.
+Each call starts a fresh subprocess. The current implementation does not preserve shell state, return exit codes, stream output or guarantee that a non-empty result means success. When stdout is present, stderr is omitted. Execution is blocking despite the async declaration.
 
 ## Claude Desktop Integration
 
-Terminal MCP can be connected to Claude Desktop using
-its MCP server configuration.
+Open claude_desktop_config.json:
 
-### Configuration File
+- Windows: %APPDATA%\Claude\claude_desktop_config.json
+- macOS: ~/Library/Application Support/Claude/claude_desktop_config.json
 
-**Windows**
-
-```text
-%APPDATA%\Claude\claude_desktop_config.json
-```
-
-**macOS**
-
-```text
-~/Library/Application Support/Claude/claude_desktop_config.json
-```
-
-Open the configuration file in a text editor.
-
-### Local Server Configuration
-
-Add the following entry under `mcpServers`.
-
-#### Windows
+Add the following configuration, replacing the sample paths with existing absolute paths. If other MCP servers are configured, merge the new entry rather than replacing them.
 
 ```json
 {
@@ -379,11 +158,8 @@ Add the following entry under `mcpServers`.
     "terminal": {
       "command": "uv",
       "args": [
-        "run",
-        "--frozen",
-        "--directory",
-        "C:\\Projects\\terminal-mcp",
-        "main.py"
+        "run", "--frozen", "--directory",
+        "C:\\Projects\\terminal-mcp", "main.py"
       ],
       "env": {
         "DEFAULT_WORKSPACE": "C:\\Projects\\mcp-workspace"
@@ -393,155 +169,42 @@ Add the following entry under `mcpServers`.
 }
 ```
 
-#### macOS / Linux-style paths
+For macOS, use paths such as /Users/username/projects/terminal-mcp and /Users/username/mcp-workspace. Linux-compatible stdio clients can use corresponding /home/username paths.
 
-```json
-{
-  "mcpServers": {
-    "terminal": {
-      "command": "uv",
-      "args": [
-        "run",
-        "--frozen",
-        "--directory",
-        "/home/username/projects/terminal-mcp",
-        "main.py"
-      ],
-      "env": {
-        "DEFAULT_WORKSPACE": "/home/username/mcp-workspace"
-      }
-    }
-  }
-}
-```
+The --directory option selects the project's environment and pinned MCP SDK (mcp[cli]<2). If uv is not found, use its absolute executable path.
 
-On macOS, replace `/home/username` with your actual
-home directory, typically `/Users/username`.
-
-Make sure both directory paths exist and replace the
-example values with absolute paths on your machine.
-
-If your configuration already contains other MCP servers,
-merge the new `terminal` entry into the existing `mcpServers`
-object rather than replacing it.
-
-### Why use `--directory`?
-
-Using `uv run --directory` ensures that the command runs
-within the Terminal MCP project's environment.
-
-This helps avoid dependency conflicts caused by launching
-the server from another directory or installing an
-unconstrained version of the MCP SDK.
-
-If Claude Desktop cannot locate the `uv` executable,
-use its absolute path in the `command` field.
-
-### Connecting to the Server
-
-1. Save your MCP configuration.
-2. Completely restart Claude Desktop.
-3. Check whether the `terminal` server is connected.
-4. Confirm that the `run_command` tool is available.
-5. Try a read-only command first.
-
-Example prompt:
-
-> Show me the files in my configured workspace.
-
-Review the command carefully before authorizing execution,
-if the client offers an approval prompt.
+Fully restart the client, confirm run_command is available, then try a read-only request: **"List the files in my workspace."**
 
 ## Docker
 
-Docker allows Terminal MCP to run inside a container
-instead of directly on the host operating system.
-
-The container uses:
-
-- `python:3.12-slim` as its base image.
-- uv for dependency installation and execution.
-- The project's locked Python dependencies.
-- `/app` as the application directory.
-- `/workspace` as the default command working directory.
-
-### Docker Architecture
-
-```mermaid
-flowchart LR
-    CLIENT["MCP Client"]
-
-    subgraph HOST["Host Machine"]
-        FILES["Dedicated host workspace"]
-
-        subgraph DOCKER["Docker Container"]
-            MCP["Terminal MCP Server"]
-            SHELL["Container Shell"]
-            WORKSPACE["/workspace"]
-
-            MCP --> SHELL
-            SHELL --> WORKSPACE
-        end
-
-        FILES <-->|"Bind mount"| WORKSPACE
-    end
-
-    CLIENT <-->|"stdio"| MCP
-```
-
-Docker provides separation from the host environment,
-but mounted files remain accessible to the container.
-It is not a complete security sandbox.
-
-### Build the Image
-
-From the repository's root directory:
+Build from the repository root:
 
 ```bash
 docker build -t terminal-mcp .
 ```
 
-### Run the Container
+Create a dedicated directory before mounting it.
 
-Create a dedicated host workspace first.
-
-#### Windows — PowerShell
+**Windows (PowerShell)**
 
 ```powershell
 New-Item -ItemType Directory -Force workspace
 $workspace = (Resolve-Path workspace).Path
-
 docker run -i --rm -v "${workspace}:/workspace" terminal-mcp
 ```
 
-#### macOS / Linux
+**macOS / Linux**
 
 ```bash
 mkdir -p workspace
-
-docker run -i --rm \
-    -v "$(pwd)/workspace:/workspace" \
-    terminal-mcp
+docker run -i --rm -v "$(pwd)/workspace:/workspace" terminal-mcp
 ```
 
-### Docker Arguments
+- -i keeps stdin open for MCP; do not allocate a TTY with -t.
+- --rm removes the stopped container.
+- -v maps the host directory to /workspace. Changes to mounted files persist on the host.
 
-| Argument | Purpose |
-| --- | --- |
-| `-i` | Keeps standard input open for MCP communication. |
-| `--rm` | Removes the container when it stops. |
-| `-v` | Maps a dedicated host directory to the container workspace. |
-| `terminal-mcp` | The local Docker image name. |
-
-Files stored in the mounted workspace persist on the host
-after the container is removed.
-
-Changes made through the mounted directory also affect
-the corresponding host files.
-
-Avoid allocating a TTY with `-t` for MCP stdio transport.
-
-### Connect Claude Desktop with Docker
+### Claude Desktop with Docker
 
 ```json
 {
@@ -549,10 +212,7 @@ Avoid allocating a TTY with `-t` for MCP stdio transport.
     "terminal-docker": {
       "command": "docker",
       "args": [
-        "run",
-        "-i",
-        "--rm",
-        "-v",
+        "run", "-i", "--rm", "-v",
         "C:\\Projects\\mcp-workspace:/workspace",
         "terminal-mcp"
       ]
@@ -561,454 +221,142 @@ Avoid allocating a TTY with `-t` for MCP stdio transport.
 }
 ```
 
-For macOS or Linux, replace the mount argument with an
-absolute path appropriate for your machine.
-
-For example:
-
-```text
-/Users/username/mcp-workspace:/workspace
-```
-
-Make sure Docker is running before starting the MCP client.
+Use the appropriate absolute host path for your operating system and start Docker before connecting.
 
 ### Docker Hub
 
-Docker Hub repository:
-
-[shivainfinity12/terminal-mcp](https://hub.docker.com/r/shivainfinity12/terminal-mcp)
-
-If the published image is available, you can pull it
-instead of building the image locally.
+If the published image is available, pull it instead of building locally:
 
 ```bash
 docker pull shivainfinity12/terminal-mcp:latest
 ```
 
-Run the published image:
+Replace the local image name in the run command or MCP configuration with shivainfinity12/terminal-mcp:latest.
 
-```bash
-docker run -i --rm \
-    -v "$(pwd)/workspace:/workspace" \
-    shivainfinity12/terminal-mcp:latest
-```
+[Docker Hub repository](https://hub.docker.com/r/shivainfinity12/terminal-mcp)
 
-You can also use the published image name instead of
-`terminal-mcp` in your MCP client configuration.
-
-### Publishing an Updated Image
-
-For maintainers:
+<details>
+<summary>Publishing an updated image (maintainers)</summary>
 
 ```bash
 docker login
-
 docker build -t terminal-mcp .
-
-docker tag terminal-mcp:latest \
-    shivainfinity12/terminal-mcp:latest
-
+docker tag terminal-mcp:latest shivainfinity12/terminal-mcp:latest
 docker push shivainfinity12/terminal-mcp:latest
 ```
 
+</details>
+
 ## Use Cases
 
-Terminal MCP can be used as an execution tool for
-AI-powered development and automation workflows.
-
-### 1. File and Directory Management
-
-Ask your AI assistant to:
-
-- Inspect files in a dedicated workspace.
-- Create project directories.
-- Organize non-sensitive generated files.
-- Read or create development-related files.
-
-### 2. Development Automation
-
-- Inspect installed software and dependencies.
-- Run development commands.
-- Execute Python scripts.
-- Check Git repository status.
-- Run automated tests when testing tools are installed.
-
-### 3. AI Agent Workflows
-
-Terminal MCP can serve as an execution layer for
-MCP-compatible AI agents.
-
-Potential integrations include:
-
-- AI coding assistants.
-- Custom MCP clients.
-- Agent-based development workflows.
-- Developer productivity tools.
-- Personal AI environments.
-
-These are possible use cases, not separate integrations
-implemented by this repository.
-
-### Example Prompts and Commands
-
-| Natural Language Request | Linux / Docker | Windows Local |
+| Ask your AI assistant to… | Linux / Docker | Windows local |
 | --- | --- | --- |
-| List workspace files | `ls -la` | `dir` |
-| Show the current directory | `pwd` | `cd` |
-| Check Python version | `python --version` | `python --version` |
-| Create a project folder | `mkdir demo` | `mkdir demo` |
-| Display a file | `cat notes.txt` | `type notes.txt` |
-| Check Git status | `git status` | `git status` |
-| Run Python tests | `python -m pytest` | `python -m pytest` |
+| List workspace files | ls -la | dir |
+| Show the current directory | pwd | cd |
+| Check Python version | python --version | python --version |
+| Create a project folder | mkdir demo | mkdir demo |
+| Check repository status | git status | git status |
+| Run Python tests | python -m pytest | python -m pytest |
 
-Commands depend on the operating system, available shell,
-installed software and permissions.
-
-Local Windows commands generally execute using the Windows
-command shell, even if the MCP server was launched from
-PowerShell.
-
-The default Docker image does not explicitly install
-Git, pytest, Node.js or other development tools.
-
-### Illustrative Interaction
-
-```text
-User:
-    Check my Python version.
-
-AI Assistant:
-    I will use Terminal MCP to check the Python version.
-
-Tool:
-    run_command
-
-Arguments:
-    {"command": "python --version"}
-
-Illustrative Result:
-    Python 3.12.x
-
-AI Assistant:
-    The execution environment is using Python 3.12.
-```
-
-This is an example interaction, not a recorded execution
-or benchmark of the server.
+Commands depend on the shell, installed executables and permissions. The minimal Docker image does not explicitly install Git, pytest or Node.js. Windows local execution generally uses the Windows command shell.
 
 ## Project Structure
 
 ```text
 terminal-mcp/
-│
-├── main.py
-│   └── MCP server and terminal execution tool
-│
-├── pyproject.toml
-│   └── Project metadata and dependencies
-│
-├── uv.lock
-│   └── Locked Python dependencies
-│
-├── .python-version
-│   └── Preferred Python version
-│
-├── Dockerfile
-│   └── Docker image configuration
-│
+├── assets/
+│   └── terminal-logo.svg
+├── main.py           # MCP server and execution tool
+├── pyproject.toml    # Project dependencies
+├── uv.lock           # Locked dependencies
+├── .python-version   # Python version
+├── Dockerfile        # Container image
 ├── .dockerignore
-│   └── Files excluded from Docker build context
-│
 └── README.md
-    └── Documentation
 ```
 
 ## Security
 
 > [!CAUTION]
-> Terminal MCP intentionally provides arbitrary shell
-> command execution. Never expose this server to
-> untrusted users, clients or automated inputs.
+> Terminal MCP runs unrestricted shell commands with the privileges of the server process. Do not expose it to untrusted users or public remote clients.
 
-### Current Security Model
+**Current limitations:**
 
-| Security Control | Current Status |
-| --- | --- |
-| Configurable working directory | Available |
-| Container-based execution | Available |
-| Command allowlist | Not implemented |
-| Command validation | Not implemented |
-| Server-side execution approval | Not implemented |
-| Execution timeout | Not implemented |
-| Output size limits | Not implemented |
-| Non-root Docker user | Not configured |
-| Network restrictions | Not configured |
-| Authentication and authorization | Not implemented |
-| Application-level audit logging | Not implemented |
-| Enforced filesystem sandbox | Not implemented |
+- DEFAULT_WORKSPACE sets only the initial working directory; it is not a filesystem sandbox.
+- No command validation, server-side approval, authentication or authorization is implemented.
+- No execution timeout, output size limit or application-level resource limits are enforced.
+- The Docker image runs as root by default; writable bind mounts allow changes to host files. Network access is not restricted by the supplied configuration.
+- Docker adds isolation but does not guarantee a secure sandbox.
 
-### Important Limitations
+**Recommended precautions:**
 
-**Local execution**
+- Use trusted clients and review commands before approval.
+- Prefer dedicated, disposable environments with minimal permissions.
+- Mount only necessary files; use read-only mounts when possible. Never mount the entire host filesystem or Docker socket.
+- Keep credentials out of the workspace and inherited environment.
+- Apply suitable container CPU, memory, process and network restrictions; back up important files.
 
-Commands execute with the privileges of the user running
-the MCP server.
-
-Setting `cwd=DEFAULT_WORKSPACE` does not prevent a command
-from accessing files outside the workspace.
-
-**Docker execution**
-
-The current Dockerfile does not configure a non-root user.
-
-Commands can access mounted files and other resources
-available to the container. The supplied bind mounts are
-writable by default.
-
-Docker reduces direct exposure to the host but does not
-automatically provide complete isolation.
-
-**Command execution**
-
-The server uses `shell=True` and does not restrict the
-commands accepted by the tool.
-
-Commands can therefore modify accessible files, start
-processes, access available environment variables and
-make network requests when permitted by the environment.
-
-**Availability**
-
-Commands can consume CPU, memory and disk resources
-or run indefinitely because the server does not currently
-enforce execution and output limits.
-
-### Recommended Safety Practices
-
-- Use the server only with trusted MCP clients.
-- Review commands before authorizing their execution.
-- Prefer a dedicated, disposable development environment.
-- Mount only the specific files that are required.
-- Use read-only mounts for inspection tasks when possible.
-- Never mount your entire home directory or host filesystem.
-- Do not mount the Docker daemon socket.
-- Do not store API keys or sensitive credentials in the workspace.
-- Avoid executing commands with administrator privileges.
-- Restrict container network access when it is unnecessary.
-- Configure resource limits for container execution.
-- Back up important files before enabling write operations.
-- Do not expose this implementation as a public remote MCP server.
-
-Terminal MCP is currently intended for experimentation
-and trusted development workflows.
-
-References:
-
-- [Python subprocess security considerations](https://docs.python.org/3/library/subprocess.html#security-considerations)
-- [Docker bind mounts](https://docs.docker.com/engine/storage/bind-mounts/)
+References: [Python subprocess security](https://docs.python.org/3/library/subprocess.html#security-considerations) · [Docker bind mounts](https://docs.docker.com/engine/storage/bind-mounts/)
 
 ## Troubleshooting
 
-### MCP SDK import error
+<details>
+<summary>MCP import error or uv not found</summary>
 
-```text
-ModuleNotFoundError: No module named 'mcp.server.fastmcp'
-```
+Run uv sync --frozen from the project directory. Keep the dependency pinned to mcp[cli]<2 and use --directory in the client configuration. Locate uv with where.exe uv on Windows or command -v uv on macOS/Linux, then use its full path.
 
-Possible causes include an incompatible MCP SDK version
-or launching the server from the wrong Python environment.
+</details>
 
-Make sure `pyproject.toml` contains:
+<details>
+<summary>Invalid workspace path or WinError 267</summary>
 
-```toml
-"mcp[cli]<2"
-```
+Make sure DEFAULT_WORKSPACE points to an existing directory with appropriate permissions. Escape Windows backslashes in JSON (e.g. C:\\Projects\\workspace).
 
-Then synchronize the project environment:
+</details>
 
-```bash
-uv sync --frozen
-```
+<details>
+<summary>Server changes are not reflected / Docker connection fails</summary>
 
-Use the configured project directory when launching
-the server from Claude Desktop.
+Completely quit and restart the MCP client, including from the Windows system tray if necessary. Rebuild the image after source changes. Ensure Docker is running, the image and workspace exist, and -i is present without -t.
 
-### Invalid workspace directory
+</details>
 
-```text
-[WinError 267] The directory name is invalid
-```
+<details>
+<summary>Empty result or command not found</summary>
 
-Check that:
+Commands may produce no output. The current tool does not return exit codes. Check whether the requested executable is installed in the selected environment.
 
-- `DEFAULT_WORKSPACE` is configured.
-- The workspace directory exists.
-- The server has permission to access the directory.
-- Windows paths are correctly escaped in JSON.
-
-Correct JSON path example:
-
-```json
-{
-  "DEFAULT_WORKSPACE": "C:\\Projects\\workspace"
-}
-```
-
-When defining Windows paths directly in Python, use raw
-strings or properly escaped backslashes.
-
-### Claude Desktop cannot find uv
-
-Locate your uv installation.
-
-**Windows**
-
-```powershell
-where.exe uv
-```
-
-**macOS / Linux**
-
-```bash
-command -v uv
-```
-
-Use the absolute executable path in the MCP configuration.
-
-### Changes to main.py are not reflected
-
-MCP stdio servers do not automatically reload source code.
-
-Completely quit and restart the MCP client.
-
-On Windows, you may need to quit Claude Desktop from
-the system tray rather than simply closing its window.
-
-If using a locally built Docker image, rebuild the image
-before restarting the client.
-
-### Docker server fails to connect
-
-Verify that:
-
-- Docker is running.
-- The Docker image exists.
-- The `-i` argument is included.
-- The workspace mount path is correct.
-- No TTY is being allocated.
-- The host workspace directory exists.
-
-Check locally available images:
-
-```bash
-docker images
-```
-
-### Command returns an empty result
-
-Some commands do not produce standard output or
-standard error.
-
-The current implementation may return an empty string
-even when a command has completed.
-
-Exit codes and structured success information are planned
-improvements.
-
-### Command not found
-
-The requested executable may not be installed
-in the execution environment.
-
-The Docker image is intentionally minimal and may not
-contain all development utilities available on your host.
+</details>
 
 ## Roadmap
 
-### Core Server
+- [ ] Portable workspace initialization
+- [ ] Asynchronous command execution
+- [ ] Execution timeouts, cancellation and resource limits
+- [ ] Structured responses and bounded output
+- [ ] Command policies, approval and stronger isolation
+- [ ] Persistent sessions and real-time output streaming
+- [ ] Automated tests and CI
+- [ ] Authenticated remote MCP support
 
-- [x] FastMCP server implementation.
-- [x] Shell command execution.
-- [x] Configurable command working directory.
-- [x] Standard output and error capture.
-- [x] Local stdio transport.
-- [x] Claude Desktop configuration examples.
-- [x] Docker container configuration.
-- [x] Locked dependency management.
-- [ ] Portable default workspace initialization.
-- [ ] Structured command execution responses.
-- [ ] Exit code and execution duration reporting.
-
-### Security and Reliability
-
-- [ ] Non-blocking subprocess execution.
-- [ ] Configurable execution timeouts.
-- [ ] Process termination and cancellation.
-- [ ] Bounded command output.
-- [ ] Command validation and access policies.
-- [ ] Server-side approval mechanisms.
-- [ ] Non-root container execution.
-- [ ] CPU, memory and process limits.
-- [ ] Stronger filesystem isolation.
-- [ ] Network access policies.
-
-### Advanced Features
-
-- [ ] Persistent terminal sessions.
-- [ ] Real-time command output streaming.
-- [ ] Multiple workspace management.
-- [ ] Execution history and audit logging.
-- [ ] Automated tests and CI/CD workflows.
-- [ ] Authenticated remote MCP support.
-- [ ] Additional MCP client integration examples.
-
-Unchecked items are proposed improvements and are not
-features of the current implementation.
+These are proposed improvements, not current features.
 
 ## Contributing
 
-Feedback, bug reports and feature suggestions are welcome.
-
-If you discover an issue or have an improvement in mind,
-open an issue describing:
-
-- The problem or proposed feature.
-- Your operating system.
-- Your execution environment: local or Docker.
-- Steps to reproduce the problem.
-- Relevant non-sensitive error messages.
-
-[Open an Issue](https://github.com/Shivainfinity12/terminal-mcp/issues)
-
-For security-related problems, avoid posting sensitive
-credentials, private paths or exploit details publicly.
+Feedback and improvements are welcome. [Open an issue](https://github.com/Shivainfinity12/terminal-mcp/issues) with reproduction steps and non-sensitive error messages.
 
 ## License
 
-A project license has not yet been specified in this
-documentation.
-
-Review the repository's license status before
-redistributing or reusing the source code.
+No project license has been specified. Check the repository's license status before reusing or redistributing the source.
 
 ## Author
 
-**Shiva Infinity**
-
-Building AI agents, developer tools and MCP-powered
-applications.
-
-[![GitHub](https://img.shields.io/badge/GitHub-Shivainfinity12-181717?style=for-the-badge&logo=github)](https://github.com/Shivainfinity12)
+**[Shiva Infinity](https://github.com/Shivainfinity12)** — Building AI agents, developer tools and MCP-powered applications.
 
 ---
 
 <div align="center">
 
-**Terminal MCP**
-
-Connecting AI intelligence with terminal execution.
-
-If you find this project useful, consider giving the
-repository a star.
+If you find Terminal MCP useful, consider giving the repository a star.
 
 </div>
